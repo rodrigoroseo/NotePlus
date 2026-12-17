@@ -2022,8 +2022,9 @@ export default function App() {
     const ed = activeEditor()
     if (!file || !ed) return
     const src = await processImageFile(file)
-    const pos = pendingImagePosRef.current ?? ed.state.selection.from
-    ed.chain().focus().setTextSelection(pos).insertImageBlock({ src, sourcePath: fileSourcePath(file) }).insertContent({ type: 'paragraph' }).run()
+    const pos = Math.min(pendingImagePosRef.current ?? ed.state.selection.from, ed.state.doc.content.size)
+    // Os dois nós entram juntos: inserir o parágrafo depois substituiria a imagem recém-selecionada.
+    ed.chain().focus().insertContentAt(pos, [{ type: 'imageBlock', attrs: { src, sourcePath: fileSourcePath(file) } }, { type: 'paragraph' }]).scrollIntoView().run()
   }
 
   /* ---------- Menu "/" ---------- */
