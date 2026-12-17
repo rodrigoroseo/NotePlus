@@ -32,7 +32,7 @@ export function buildIndexSections(bossShortcut: string): IndexSection[] {
     {
       title: 'Abas e contextos',
       entries: [
-        { name: 'Arrastar aba para fora', desc: 'Solte na Área de Trabalho ou numa pasta: cria um .md (Shift: .txt) e vincula a aba ao arquivo, com versões. Fora da Área de Trabalho, Documentos, Downloads ou pasta aberta no Explorer, vincule pelo menu' },
+        { name: 'Arrastar aba para fora', desc: 'Solte na Área de Trabalho ou numa pasta: cria um .md (Shift: .txt) e vincula a aba ao arquivo, com versões. Fora da Área de Trabalho, Documentos ou Downloads, vincule pelo menu' },
         { name: 'Estado lembrado', desc: 'Pastas recolhidas, tela dividida, grupo expandido e rolagem de cada aba voltam ao reabrir' },
         { name: 'Nova aba', desc: 'Botão + na barra de abas' },
         { name: 'Fechar aba', desc: '× ao passar o mouse sobre a aba; vai para a lixeira (recuperável) — aba vazia não vai para a lixeira' },

@@ -358,15 +358,12 @@ fn drag_temp(name: String, content: String) -> Result<(String, String), String> 
 /// (e um nível de subpastas, para quem solta sobre o ícone de uma pasta).
 #[tauri::command]
 async fn find_dropped(content: String, ext: String) -> Option<String> {
-    let script = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; 'Desktop','MyDocuments' | % { [Environment]::GetFolderPath($_) }; \"$env:USERPROFILE\\Downloads\"; (New-Object -ComObject Shell.Application).Windows() | % { $_.Document.Folder.Self.Path }";
-    let mut cmd = std::process::Command::new("powershell");
-    cmd.args(["-NoProfile", "-NonInteractive", "-Command", script]);
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // sem janela de console
-    let out = cmd.output().ok()?;
+    // Sem iniciar PowerShell: apps que abrem interpretadores ocultos são marcados por antivírus.
+    let home = std::path::PathBuf::from(std::env::var_os("USERPROFILE")?);
+    let dirs = ["Desktop", "Documents", "Downloads", "OneDrive/Desktop", "OneDrive/Documents", "OneDrive/Área de Trabalho", "OneDrive/Documentos"];
     let mut files = Vec::new();
-    for dir in String::from_utf8_lossy(&out.stdout).lines() {
-        for entry in fs::read_dir(dir.trim()).into_iter().flatten().flatten() {
+    for dir in dirs.map(|d| home.join(d)) {
+        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
             let path = entry.path();
             if path.is_dir() {
                 files.extend(fs::read_dir(&path).into_iter().flatten().flatten().map(|e| e.path()));
