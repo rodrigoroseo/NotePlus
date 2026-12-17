@@ -58,7 +58,7 @@ export function buildIndexSections(bossShortcut: string): IndexSection[] {
         { name: 'Conta-gotas', desc: '!cor + Enter, ou o ícone 💧 ao lado de um código #HEX: clique em qualquer pixel da tela para inserir a cor' },
         { name: 'Texto ao redor da imagem', desc: 'Com a imagem à esquerda ou direita, listas, citações e demais blocos se ajustam ao lado; a divisória sempre separa' },
         { name: 'Resgate da janela', desc: 'Se a janela abrir fora da tela, ela é centralizada automaticamente' },
-        { name: 'Gaveta na borda', desc: 'Arraste a janela para além de uma borda da tela: fica só uma aba de 6 px; encoste o mouse para abrir, afaste para recolher. Arraste para o meio para soltar' },
+        { name: 'Gaveta na borda', desc: 'Liga/desliga nas Configurações. Arraste até metade da janela sair da tela: fica só uma aba de 6 px; encoste o mouse para abrir; recolhe ao afastar o mouse ou clicar fora. Arraste para o meio para soltar' },
         { name: 'Fios entre ideias', desc: 'Segure Alt e passe o mouse numa palavra para ligar as menções visíveis', shortcut: 'Alt' },
         { name: 'Indentar', desc: 'Recua o texto ou as linhas selecionadas; em listas, muda o nível', shortcut: 'Tab · Shift+Tab' },
         { name: 'Áudio e vídeo', desc: 'Arraste o arquivo para a nota: player com progresso, volume, ±10 s, velocidade e repetição, que lembra onde parou. A nota guarda só o caminho' },

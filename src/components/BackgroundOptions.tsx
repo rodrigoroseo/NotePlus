@@ -10,6 +10,7 @@ export function applyBackgroundPref() {
 export function BackgroundOptions() {
   const [background, setBackground] = useState(() => readUi('background', false))
   const [autostart, setAutostart] = useState(false)
+  const [dock, setDock] = useState(() => readUi('dock', true))
   const [error, setError] = useState('')
   const sync = (enabled: boolean | null) =>
     invoke<boolean>('set_autostart', { enabled }).then(setAutostart).catch((e) => setError(String(e)))
@@ -28,6 +29,7 @@ export function BackgroundOptions() {
         writeUi('background', v)
         applyBackgroundPref()
       })}
+      {row('Gaveta na borda da tela', dock, (v) => { setDock(v); writeUi('dock', v) })}
       {row('Iniciar com o Windows (oculto)', autostart, (v) => void sync(v))}
       {error && <p className="text-red-500">{error}</p>}
     </>

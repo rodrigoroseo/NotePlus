@@ -1,9 +1,9 @@
 import { availableMonitors, cursorPosition, currentMonitor, getCurrentWindow, PhysicalPosition } from '@tauri-apps/api/window'
+import { readUi } from './sticky'
 
 /** Gaveta na borda: empurre a janela para fora da tela; sobra uma aba de 6 px que abre ao encostar o mouse. */
 type Side = 'left' | 'right' | 'top' | 'bottom'
 const TAB = 6
-const PUSH = 30 // quanto passar da borda para encaixar (evita encaixe sem querer)
 
 export function installEdgeDock(): () => void {
   const win = getCurrentWindow()
@@ -24,7 +24,7 @@ export function installEdgeDock(): () => void {
     return { pos, size, left: m.x, top: m.y, right: m.x + monitor.size.width, bottom: m.y + monitor.size.height }
   }
 
-  async function slide(open: boolean) {
+  async function slide(open: boolean, instant = false) {
     const g = await geometry()
     if (!g || !side) return
     const tab = Math.round(TAB * window.devicePixelRatio)
@@ -37,7 +37,7 @@ export function installEdgeDock(): () => void {
     shown = open
     glow.style.display = open ? 'none' : 'block'
     const from = g.pos
-    for (let i = 1; i <= 8; i++) {
+    for (let i = instant ? 8 : 1; i <= 8; i++) {
       const t = 1 - (1 - i / 8) ** 3
       await win.setPosition(new PhysicalPosition(Math.round(from.x + (x - from.x) * t), Math.round(from.y + (y - from.y) * t)))
       await new Promise((r) => setTimeout(r, 16))
@@ -48,11 +48,14 @@ export function installEdgeDock(): () => void {
   async function onSettled() {
     const g = await geometry()
     if (!g || (await win.isMaximized())) return
-    const next: Side | null =
-      g.pos.x <= g.left - PUSH ? 'left'
-      : g.pos.x + g.size.width >= g.right + PUSH ? 'right'
-      : g.pos.y <= g.top - PUSH ? 'top'
-      : g.pos.y + g.size.height >= g.bottom + PUSH ? 'bottom'
+    // Encaixa só quando metade da janela atravessa a borda.
+    const cx = g.pos.x + g.size.width / 2
+    const cy = g.pos.y + g.size.height / 2
+    const next: Side | null = !readUi('dock', true) ? null
+      : cx <= g.left ? 'left'
+      : cx >= g.right ? 'right'
+      : cy <= g.top ? 'top'
+      : cy >= g.bottom ? 'bottom'
       : null
     if (next) {
       if (!side) wasOnTop = await win.isAlwaysOnTop()
@@ -86,6 +89,11 @@ export function installEdgeDock(): () => void {
     settle = window.setTimeout(() => void onSettled(), 400)
   })
 
+  // Clicou fora: recolhe na hora.
+  const unfocus = win.onFocusChanged(({ payload: focused }) => {
+    if (!focused && side && shown) void slide(false, true)
+  })
+
   const poll = window.setInterval(() => {
     if (!side || moving || stopped) return
     void Promise.all([cursorPosition(), geometry()]).then(([c, g]) => {
@@ -104,5 +112,6 @@ export function installEdgeDock(): () => void {
     rescueTimers.forEach((t) => window.clearTimeout(t))
     glow.remove()
     void unlisten.then((f) => f())
+    void unfocus.then((f) => f())
   }
 }
