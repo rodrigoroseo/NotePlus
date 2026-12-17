@@ -63,6 +63,7 @@ export function buildIndexSections(bossShortcut: string): IndexSection[] {
         { name: 'Vários dados', desc: '!3d20 + Enter rola 3 dados de 20 faces e mostra cada um e o total' },
         { name: 'Data e hora', desc: '!agora + Tab ou Enter insere [dd/mm hh:mm]' },
         { name: 'Dados fictícios', desc: '!cpf, !nome, !email ou !json + Tab ou Enter, para testes' },
+        { name: 'Baixar imagem', desc: 'Ícone ⤓ na barra da imagem' },
         { name: 'Indentar', desc: 'Recua o texto ou as linhas selecionadas; em listas, muda o nível', shortcut: 'Tab · Shift+Tab' },
         { name: 'Áudio e vídeo', desc: 'Arraste o arquivo para a nota: player com progresso, volume, ±10 s, velocidade e repetição, que lembra onde parou. A nota guarda só o caminho' },
         { name: 'Snippets', desc: ';;try, ;;fetch, ;;lorem + espaço ou Tab. ;;add nome=texto cria, ;;del nome apaga, ;;list lista', shortcut: ';;' },

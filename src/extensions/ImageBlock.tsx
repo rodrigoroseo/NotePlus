@@ -152,6 +152,7 @@ function ImageView({ node, updateAttributes, deleteNode, selected }: ReactNodeVi
           <button type="button" title="Linha toda (100%)" aria-pressed={layout === 'full'} onClick={() => updateAttributes({ layout: 'full' })} className={`${barBtn} ${layout === 'full' ? 'bg-white/25 text-white' : ''}`}><Maximize2 size={12} /></button>
           <span className="mx-0.5 h-4 w-px bg-white/25" />
           <button type="button" title="Copiar imagem" onMouseDown={copyToClipboard} className={barBtn}>{copied ? <Check size={12} /> : <Copy size={12} />}</button>
+          <a title="Baixar imagem" href={node.attrs.src} download={`${node.attrs.label || 'imagem'}.${/^data:image\/(\w+)/.exec(node.attrs.src)?.[1] ?? 'png'}`} className={barBtn}>⤓</a>
           <button type="button" title="Remover imagem" onClick={() => deleteNode()} className={`${barBtn} hover:bg-red-500/70`}><Trash2 size={12} /></button>
           {barActive && <span className="hidden">{width}%</span>}
         </div>
