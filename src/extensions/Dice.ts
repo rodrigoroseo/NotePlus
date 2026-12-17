@@ -1,7 +1,14 @@
 import { Extension, Node } from '@tiptap/core'
+import { Extension, Node, type Editor } from '@tiptap/core'
 
 /** `!dado`, `!moeda`, `!escolher A, B, C` e `!cor`, seguidos de Enter. */
 function draw(options: string): string {
+  const rolls = options.match(/^(\d{1,3})d(\d{1,4})$/i)
+  if (rolls) {
+    const [count, faces] = [Math.max(1, Number(rolls[1])), Math.max(2, Number(rolls[2]))]
+    const values = Array.from({ length: count }, () => 1 + Math.floor(Math.random() * faces))
+    return count === 1 ? String(values[0]) : `${values.join(' + ')} = ${values.reduce((a, b) => a + b, 0)}`
+  }
   const list = options === 'dado' ? ['1', '2', '3', '4', '5', '6']
     : options === 'moeda' ? ['Cara', 'Coroa']
     : options.split(',').map((s) => s.trim()).filter(Boolean)
@@ -57,7 +64,7 @@ export const Dice = Node.create({
             const { $from, empty } = this.editor.state.selection
             if (!empty || $from.parent.type.spec.code) return false
             const text = $from.parent.textBetween(0, $from.parentOffset, '\n', '\n')
-            const m = text.match(/!(dado|moeda|cor|escolher\s+([^!\n]+))$/i)
+            const m = text.match(/!(dado|moeda|cor|\d{1,3}d\d{1,4}|escolher\s+([^!\n]+))$/i)
             if (!m) return false
             const range = { from: $from.pos - m[0].length, to: $from.pos }
             const editor = this.editor
