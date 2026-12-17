@@ -12,7 +12,7 @@ import { TableHeader } from '@tiptap/extension-table-header'
 import { TableCell } from '@tiptap/extension-table-cell'
 import Placeholder from '@tiptap/extension-placeholder'
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight'
-import { createLowlight, all } from 'lowlight'
+import { createLowlight, common } from 'lowlight'
 import {
   Bold, Bug, Calculator, CalendarClock, CaseSensitive, Check, CheckSquare, ChevronDown, ChevronUp, Clock, Code, Code2, Columns3, Copy, CopyPlus, ExternalLink, FilePlus2, FileText, FolderInput, FolderOpen, Network,
   Gauge, Ghost, Heading1, Heading2, ImagePlus, Italic, Layers, LayoutTemplate, Lightbulb, Link2, Lock, LockOpen, Maximize, Maximize2, Minimize, Minus,
@@ -26,8 +26,17 @@ import { DragImageMarker } from './extensions/DragImageMarker'
 import { Countdown } from './extensions/Countdown'
 import { FolderTree } from './extensions/FolderTree'
 import { PathPills } from './extensions/PathPills'
+import { startDrag } from '@crabnebula/tauri-plugin-drag'
+import { invoke as tauriInvoke } from '@tauri-apps/api/core'
+import { fromMarkdown, toFile } from './lib/markdown'
+import { installAltLinks } from './lib/altLinks'
+import { installEdgeDock } from './lib/edgeDock'
+import { Dice } from './extensions/Dice'
+import { applyBackgroundPref } from './components/BackgroundOptions'
+import { CompressImages } from './extensions/CompressImages'
+import { readUi, useSticky, writeUi } from './lib/sticky'
 import { MediaBlock, insertMedia, isMediaPath } from './extensions/MediaBlock'
-import { Snippets, WatchBlock } from './extensions/Snippets'
+import { Snippets, WatchBlock, Indent } from './extensions/Snippets'
 import { insertDroppedImage, insertDroppedPathText, subscribeNativeDrop } from './lib/nativeDrop'
 import { listTreeNative, onOpenFileEvent, takePendingOpenFile } from './lib/paths'
 import { treeEntriesToLines, treeEntriesToSizes } from './lib/tree'
@@ -76,7 +85,7 @@ import {
   tauriSetIgnoreCursorEvents, tauriSetMaximized, tauriStartDrag, tauriStartResize, tauriToggleVisible,
 } from './lib/tauriWindow'
 
-const lowlightAll = createLowlight(all)
+const lowlightAll = createLowlight(common)
 const LS = {
   theme: 'noteplus:theme', opacity: 'noteplus:opacity', pinned: 'noteplus:pinned',
   snap: 'noteplus:snap', zoom: 'noteplus:zoom', shortcut: 'noteplus:shortcut', ghostTimeout: 'noteplus:ghostTimeout',
@@ -144,6 +153,9 @@ function buildExtensions() {
     MediaBlock,
     Snippets,
     WatchBlock,
+    Indent,
+    CompressImages,
+    Dice,
     SearchHighlight,
     CodeBlockLowlight.configure({ lowlight: lowlightAll }),
   ]
@@ -293,9 +305,9 @@ export default function App() {
   const [groups, setGroups] = useState<TabGroup[]>(initialLoad.groups)
   const [contexts, setContexts] = useState<number[]>(initialLoad.contexts)
   const [activeContextId, setActiveContextId] = useState(initialLoad.activeContextId)
-  const [expandedGroupId, setExpandedGroupId] = useState<string | null>(null)
-  const [split, setSplit] = useState<SplitState | null>(null)
-  const [splitRatio, setSplitRatio] = useState(50)
+  const [expandedGroupId, setExpandedGroupId] = useSticky<string | null>('expandedGroup', null)
+  const [split, setSplit] = useSticky<SplitState | null>('split', null)
+  const [splitRatio, setSplitRatio] = useSticky('splitRatio', 50)
   const [syncScroll, setSyncScroll] = useState(false)
   const [tabMenu, setTabMenu] = useState<{ tabId: string; x: number; y: number } | null>(null)
   const [peek, setPeek] = useState<PeekState | null>(null)
@@ -315,6 +327,22 @@ export default function App() {
   const [shortcutError, setShortcutError] = useState('')
   const [recording, setRecording] = useState(false)
   const [ghost, setGhost] = useState(false)
+  const [ghostHover, setGhostHover] = useState(false)
+  useEffect(() => { if (isTauri) applyBackgroundPref() }, [])
+  useEffect(() => installAltLinks(), [])
+  useEffect(() => (isTauri ? installEdgeDock() : undefined), [])
+  // No modo fantasma o mouse atravessa a janela, então a posição do cursor é consultada.
+  useEffect(() => {
+    if (!ghost || !isTauri) return
+    const timer = window.setInterval(() => {
+      void import('@tauri-apps/api/window').then(async ({ cursorPosition, getCurrentWindow }) => {
+        const win = getCurrentWindow()
+        const [c, p, s] = await Promise.all([cursorPosition(), win.outerPosition(), win.outerSize()])
+        setGhostHover(c.x >= p.x && c.x <= p.x + s.width && c.y >= p.y && c.y <= p.y + s.height)
+      }).catch(() => {})
+    }, 150)
+    return () => { window.clearInterval(timer); setGhostHover(false) }
+  }, [ghost])
   const [ghostTimeout, setGhostTimeout] = useState(() => Number(localStorage.getItem(LS.ghostTimeout)) || 0)
   const [menuOpen, setMenuOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -436,6 +464,24 @@ export default function App() {
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
+  // Uma divisão restaurada pode apontar para uma aba que já não existe.
+  useEffect(() => {
+    if (split && [split.leftId, split.rightId].some((id) => id && !tabs.some((t) => t.id === id))) setSplit(null)
+  }, [split, tabs, setSplit])
+
+  // Cada aba volta na mesma posição de rolagem.
+  useEffect(() => {
+    let el: HTMLDivElement | null = null
+    const save = () => { if (el) writeUi(`scroll:${activeId}`, el.scrollTop) }
+    const timer = window.setTimeout(() => {
+      el = scrollRef.current
+      if (!el) return
+      el.scrollTop = readUi(`scroll:${activeId}`, 0)
+      el.addEventListener('scroll', save, { passive: true })
+    }, 80)
+    return () => { window.clearTimeout(timer); el?.removeEventListener('scroll', save) }
+  }, [activeId])
+
   useEffect(() => { setSaveFailed(!saveTabs(tabs, activeId)); setSavedAt(new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })) }, [tabs, activeId])
   useEffect(() => { saveTrash(trash) }, [trash])
   useEffect(() => {
@@ -1235,8 +1281,9 @@ export default function App() {
       const raw = await invoke<string>('file_read', { path })
       const base = path.split(/[\\/]/).pop() ?? path
       const title = base.replace(/\.[^.]+$/, '') || base
-      newTab({ title, content: textToDoc(raw) })
-    } catch { /* arquivo sumiu ou ilegível */ }
+      const opened = /\.(md|markdown)$/i.test(base) ? fromMarkdown(raw) : { title: undefined, doc: textToDoc(raw) }
+      newTab({ title: opened.title || title, content: opened.doc })
+    } catch (err) { console.error('Não foi possível abrir o arquivo', path, err) }
   }
 
   /** Importar nota: .md/.txt vira aba de texto; .json exportado pelo Note+ restaura o documento. */
@@ -1522,11 +1569,11 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [tabs, editor, saveFileTabNow])
 
-  async function linkTabToFile(tabId: string) {
+  async function linkTabToFile(tabId: string, knownPath?: string) {
     const flushed = tabId === activeIdRef.current && !isSplitViewNow() ? flushCurrent() : tabsRef.current
     const src = flushed.find((t) => t.id === tabId)
     if (!src) return
-    const path = await pickFilePath(src)
+    const path = knownPath ?? await pickFilePath(src)
     if (!path) return
     const updated: NoteTab = { ...src, filePath: path }
     const next = flushed.map((t) => (t.id === tabId ? updated : t))
@@ -1916,7 +1963,7 @@ export default function App() {
     const flushed = flushCurrent()
     const t = flushed.find((x) => x.id === activeIdRef.current) ?? tabsRef.current.find((x) => x.id === activeIdRef.current)
     if (!t) return
-    download(`${slug(t.title)}.md`, toMarkdown(await embedRemoteImages(t.content), t.title), 'text/markdown;charset=utf-8')
+    download(`${slug(t.title)}.md`, toFile(await embedRemoteImages(t.content), t.title), 'text/markdown;charset=utf-8')
     setMenuOpen(false)
   }, [flushCurrent])
 
@@ -2266,6 +2313,15 @@ export default function App() {
     const move = (ev: PointerEvent) => {
       const rec = dragPointerRef.current
       if (!rec || rec.tabId !== tabId) return
+      // Saiu da janela com o botão apertado: vira arraste nativo de arquivo.
+      if (rec.started && (ev.clientX < 0 || ev.clientY < 0 || ev.clientX > window.innerWidth || ev.clientY > window.innerHeight)) {
+        window.removeEventListener('pointermove', move)
+        window.removeEventListener('pointerup', up)
+        dragPointerRef.current = null
+        dragDispatch({ type: 'reset' })
+        void dragTabOut(tabId, ev.shiftKey ? 'txt' : 'md')
+        return
+      }
       if (!rec.started) {
         if (Math.hypot(ev.clientX - rec.startX, ev.clientY - rec.startY) < DRAG_THRESHOLD) return
         rec.started = true
@@ -2286,6 +2342,31 @@ export default function App() {
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
+  }
+
+  async function dragTabOut(tabId: string, ext: 'md' | 'txt') {
+    const t = tabs.find((x) => x.id === tabId)
+    if (!t) return
+    try {
+      const content = ext === 'md' ? toFile(t.content, t.title) : toMarkdown(t.content, t.title)
+      const [file, icon] = await tauriInvoke<[string, string]>('drag_temp', { name: `${slug(t.title) || 'nota'}.${ext}`, content })
+      let dropped = false
+      await startDrag({ item: [file], icon, mode: 'copy' }, ({ result }) => {
+        if (dropped || result !== 'Dropped') return
+        dropped = true
+        void (async () => {
+          // O Windows não informa o destino: procura a cópia recém-criada (o Explorer pode demorar um pouco).
+          for (let i = 0; i < 4; i++) {
+            await new Promise((r) => setTimeout(r, 700))
+            const path = await tauriInvoke<string | null>('find_dropped', { ext, content })
+            if (path) return linkTabToFile(tabId, path)
+          }
+          alert('Arquivo criado, mas não encontrei a pasta. Vincule pelo menu da aba.')
+        })()
+      })
+    } catch (err) {
+      console.error('Arrastar para fora falhou', err)
+    }
   }
 
   function openTabMenu(e: React.MouseEvent, tabId: string) {
@@ -2411,7 +2492,7 @@ export default function App() {
       <div
         ref={shellRef}
         style={{
-          opacity: (ghost ? Math.min(opacity, 60) : opacity) / 100,
+          opacity: (ghost && ghostHover ? Math.min(opacity, 20) : opacity) / 100,
           pointerEvents: ghost && !isTauri ? 'none' : 'auto',
           ...(webSize ? { width: webSize.w, height: webSize.h } : {}),
         }}

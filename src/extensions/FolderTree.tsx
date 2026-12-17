@@ -128,7 +128,10 @@ function FolderTreeView({ node, updateAttributes, deleteNode, editor }: ReactNod
       return stack.slice(1).join('/')
     })
   }, [parsed])
-  const [collapsed, setCollapsed] = useState<number[]>([])
+  // Guardado no próprio nó: sobrevive a trocar de aba e reabrir o app.
+  const collapsed: number[] = (node.attrs.collapsed as number[] | undefined) ?? []
+  const setCollapsed = (next: number[] | ((prev: number[]) => number[])) =>
+    updateAttributes({ collapsed: typeof next === 'function' ? next(collapsed) : next })
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [mode, setMode] = useState<SearchMode>('name')
@@ -330,7 +333,7 @@ function FolderTreeView({ node, updateAttributes, deleteNode, editor }: ReactNod
   return (
     <NodeViewWrapper
       data-folder-tree=""
-      className="np-tree-block group relative mb-1 mt-7 rounded-lg border border-black/10 bg-black/[0.03] px-2 py-1.5 dark:border-white/10 dark:bg-white/[0.04]"
+      className="np-tree-block group relative mb-1 mt-1 rounded-lg border border-black/10 bg-black/[0.03] px-2 py-1.5 dark:border-white/10 dark:bg-white/[0.04]"
       contentEditable={false}
     >
       <div className="absolute bottom-full right-0 z-20 hidden items-center gap-0.5 whitespace-nowrap rounded-t-lg border border-black/10 bg-white px-1 py-0.5 shadow-md group-focus-within:flex group-hover:flex dark:border-white/15 dark:bg-zinc-900">
@@ -521,14 +524,15 @@ function FolderTreeView({ node, updateAttributes, deleteNode, editor }: ReactNod
 export const FolderTree = Node.create({
   name: 'folderTree',
   group: 'block',
-  content: 'text*',
-  code: true,
+  // Sem conteúdo (o texto vive em attrs): um bloco folha não cria a área oculta acima da árvore.
+  atom: true,
 
   addAttributes() {
     return {
       text: { default: '' },
       rootPath: { default: '' },
       sizes: { default: '' },
+      collapsed: { default: [], rendered: false },
     }
   },
 
@@ -539,8 +543,8 @@ export const FolderTree = Node.create({
     }]
   },
 
-  renderHTML({ HTMLAttributes }) {
-    return ['pre', { 'data-folder-tree': '', ...HTMLAttributes }, 0]
+  renderHTML({ node, HTMLAttributes }) {
+    return ['pre', { 'data-folder-tree': '', ...HTMLAttributes }, String(node.attrs.text ?? '')]
   },
 
   addNodeView() {

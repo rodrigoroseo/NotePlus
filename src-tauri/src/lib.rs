@@ -339,6 +339,8 @@ fn file_read_bytes(path: String) -> Result<Vec<u8>, String> {
     fs::read(p).map_err(|e| e.to_string())
 }
 
+mod background;
+
 /// Grava a nota numa pasta temporária para ser arrastada para o Explorer. Devolve [arquivo, ícone].
 #[tauri::command]
 fn drag_temp(name: String, content: String) -> Result<(String, String), String> {
@@ -350,6 +352,41 @@ fn drag_temp(name: String, content: String) -> Result<(String, String), String> 
     fs::write(&file, content).map_err(|e| e.to_string())?;
     fs::write(&icon, include_bytes!("../icons/32x32.png")).map_err(|e| e.to_string())?;
     Ok((file.to_string_lossy().into_owned(), icon.to_string_lossy().into_owned()))
+}
+
+/// Acha a cópia criada pelo arraste: Área de Trabalho, Documentos, Downloads e janelas abertas do Explorer
+/// (e um nível de subpastas, para quem solta sobre o ícone de uma pasta).
+#[tauri::command]
+async fn find_dropped(content: String, ext: String) -> Option<String> {
+    let script = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; 'Desktop','MyDocuments' | % { [Environment]::GetFolderPath($_) }; \"$env:USERPROFILE\\Downloads\"; (New-Object -ComObject Shell.Application).Windows() | % { $_.Document.Folder.Self.Path }";
+    let mut cmd = std::process::Command::new("powershell");
+    cmd.args(["-NoProfile", "-NonInteractive", "-Command", script]);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // sem janela de console
+    let out = cmd.output().ok()?;
+    let mut files = Vec::new();
+    for dir in String::from_utf8_lossy(&out.stdout).lines() {
+        for entry in fs::read_dir(dir.trim()).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                files.extend(fs::read_dir(&path).into_iter().flatten().flatten().map(|e| e.path()));
+            } else {
+                files.push(path);
+            }
+        }
+    }
+    files
+        .into_iter()
+        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(&ext)))
+        .filter_map(|p| {
+            let meta = fs::metadata(&p).ok()?;
+            // A cópia herda a data de modificação do temporário, recém-gravado.
+            let recent = meta.modified().ok()?.elapsed().ok()?.as_secs() < 600;
+            (recent && meta.len() == content.len() as u64 && fs::read(&p).ok()? == content.as_bytes())
+                .then(|| (meta.created().ok(), p))
+        })
+        .max_by_key(|(created, _)| *created)
+        .map(|(_, p)| p.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
@@ -548,6 +585,8 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_autostart::Builder::new().args(["--hidden"]).build())
+        .on_window_event(background::on_window_event)
         .plugin(tauri_plugin_drag::init())
         .invoke_handler(tauri::generate_handler![
             backup_save,
@@ -566,9 +605,13 @@ pub fn run() {
             paths_exist,
             list_tree,
             take_pending_open,
-            drag_temp
+            drag_temp,
+            find_dropped,
+            background::set_background,
+            background::set_autostart
         ])
         .setup(|app| {
+            background::setup(app.handle())?;
             if cfg!(debug_assertions) {
                 app.handle().plugin(
                     tauri_plugin_log::Builder::default()

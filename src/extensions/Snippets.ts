@@ -81,6 +81,53 @@ export const Snippets = Extension.create({
   },
 })
 
+/** Tab indenta, Shift+Tab desfaz. Prioridade baixa: listas, tabelas e snippets tratam o Tab antes. */
+export const Indent = Extension.create({
+  name: 'indent',
+  priority: 20,
+  addKeyboardShortcuts() {
+    // Fora de código usa espaços largos: um tab no início viraria bloco de código ao reabrir o .md.
+    const unit = () => (this.editor.state.selection.$from.parent.type.spec.code ? '  ' : '\u2003\u2003')
+    /** Inícios das linhas tocadas pela seleção. */
+    const lineStarts = () => {
+      const { from, to } = this.editor.state.selection
+      const starts: number[] = []
+      this.editor.state.doc.nodesBetween(from, to, (node, pos) => {
+        if (!node.isTextblock) return true
+        let start = pos + 1
+        const lines = node.textBetween(0, node.content.size, '\n', '\n').split('\n')
+        for (const line of lines) {
+          const end = start + line.length
+          if (end >= from && start <= to) starts.push(start)
+          start = end + 1
+        }
+        return false
+      })
+      return starts
+    }
+    return {
+      Tab: () => {
+        if (this.editor.isActive('listItem') || this.editor.isActive('taskItem')) return true
+        const text = unit()
+        return this.editor.commands.command(({ tr, state }) => {
+          if (state.selection.empty) tr.insertText(text)
+          else lineStarts().reverse().forEach((p) => tr.insertText(text, p))
+          return true
+        })
+      },
+      'Shift-Tab': () => {
+        const text = unit()
+        return this.editor.commands.command(({ tr }) => {
+          lineStarts().reverse().forEach((p) => {
+            if (tr.doc.textBetween(p, Math.min(p + text.length, tr.doc.content.size)) === text) tr.delete(p, p + text.length)
+          })
+          return true
+        })
+      },
+    }
+  },
+})
+
 /** Últimas linhas de um .log/.txt, relidas a cada segundo. */
 export const WatchBlock = Node.create({
   name: 'watchBlock',
@@ -117,7 +164,7 @@ export const WatchBlock = Node.create({
 
       let busy = false
       const tick = async () => {
-        if (busy) return
+        if (busy || document.hidden) return
         busy = true
         let text: string
         try {

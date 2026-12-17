@@ -1,5 +1,6 @@
 import { Node, type Editor } from '@tiptap/core'
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
+import { readUi, writeUi } from '../lib/sticky'
 
 /** Player de áudio/vídeo. A nota guarda só o caminho do arquivo, nunca o conteúdo. */
 export const AUDIO_RE = /\.(mp3|ogg|oga|aac|m4a|opus|weba|flac|alac|wav|aiff?|wma)$/i
@@ -47,6 +48,20 @@ export const MediaBlock = Node.create({
       media.preload = 'metadata'
       media.className = 'w-full rounded-md' + (VIDEO_RE.test(path) ? ' max-h-80 bg-black' : '')
       media.src = convertFileSrc(path)
+      // Lembra posição, volume, velocidade e repetição de cada arquivo.
+      const prefs = readUi(`media:${path}`, { time: 0, volume: 1, rate: 1, loop: false })
+      media.volume = prefs.volume
+      media.loop = prefs.loop
+      let ready = false
+      media.onloadedmetadata = () => {
+        media.playbackRate = prefs.rate
+        if (prefs.time < media.duration - 1) media.currentTime = prefs.time
+        ready = true
+      }
+      const remember = () => {
+        if (ready) writeUi(`media:${path}`, { time: media.currentTime, volume: media.volume, rate: media.playbackRate, loop: media.loop })
+      }
+      media.onpause = media.onvolumechange = media.onratechange = media.onseeked = remember
 
       const button = (label: string, title: string, run: (b: HTMLButtonElement) => void) => {
         const b = el('button', 'shrink-0 rounded px-1 hover:bg-blue-500/15', label)
@@ -60,11 +75,11 @@ export const MediaBlock = Node.create({
         name,
         button('-10s', 'Voltar 10 segundos', () => { media.currentTime -= 10 }),
         button('+10s', 'Avançar 10 segundos', () => { media.currentTime += 10 }),
-        button('1x', 'Velocidade', (b) => {
+        button(`${prefs.rate}x`, 'Velocidade', (b) => {
           media.playbackRate = speeds[(speeds.indexOf(media.playbackRate) + 1) % speeds.length]
           b.textContent = `${media.playbackRate}x`
         }),
-        button('⟳', 'Repetir', (b) => { media.loop = !media.loop; b.classList.toggle('bg-blue-500/30', media.loop) }),
+        button('⟳', 'Repetir', (b) => { media.loop = !media.loop; b.classList.toggle('bg-blue-500/30', media.loop); remember() }),
         button('↗', 'Abrir no player do Windows', () => void invoke('open_path', { path })),
         button('✕', 'Remover da nota', () => {
           const pos = getPos()
@@ -74,11 +89,12 @@ export const MediaBlock = Node.create({
       const error = el('div', 'mt-1 hidden text-xs text-red-500', 'Não foi possível tocar (arquivo movido ou formato não suportado). Use ↗.')
       media.onerror = () => error.classList.remove('hidden')
       dom.append(bar, media, error)
+      if (prefs.loop) bar.querySelector('[title="Repetir"]')?.classList.add('bg-blue-500/30')
       return {
         dom,
         stopEvent: (e) => !(e.type.startsWith('drag') || e.target === name),
         ignoreMutation: () => true,
-        destroy: () => { media.pause(); media.removeAttribute('src'); media.load() },
+        destroy: () => { remember(); ready = false; media.pause(); media.removeAttribute('src'); media.load() },
       }
     }
   },

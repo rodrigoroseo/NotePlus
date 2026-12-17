@@ -1,5 +1,6 @@
 import type { JSONContent } from '@tiptap/core'
-import { embedRemoteImages, slug, toHTML, toMarkdown } from './serialize'
+import { toFile } from './markdown'
+import { embedRemoteImages, slug, toHTML } from './serialize'
 import { isEmptyTab, type NoteTab } from './store'
 import { isTauri } from './tauriWindow'
 
@@ -52,7 +53,7 @@ export function serializeTab(tab: NoteTab, format: FileFormat): string {
   if (format === 'json') {
     return JSON.stringify({ title: tab.title, exportedAt: new Date().toISOString(), doc: tab.content }, null, 2)
   }
-  return toMarkdown(tab.content, tab.title)
+  return toFile(tab.content, tab.title)
 }
 
 export function fileDisplayName(path: string): string {

@@ -1,4 +1,5 @@
 import { Bug, ClipboardPaste, Database, Droplet, Download, Eraser, Eye, FileCode, Ghost, ImagePlus, Lightbulb, Moon, RotateCcw, Settings2, Sun, TriangleAlert, Undo2, Upload, X } from 'lucide-react'
+import { BackgroundOptions } from './BackgroundOptions'
 import type { TrashItem } from '../lib/store'
 import type { BackupEntry } from '../lib/backup'
 
@@ -152,6 +153,7 @@ export function SettingsModal(p: SettingsProps) {
                 <option value={300}>Em 5 minutos</option>
               </select>
             </div>
+            <BackgroundOptions />
             <div className="flex items-center gap-2 py-1">
               <span className="shrink-0">Zoom</span>
               <input type="range" min={70} max={160} value={Math.round(p.zoom * 100)} onChange={(e) => p.onZoom(Number(e.target.value) / 100)}

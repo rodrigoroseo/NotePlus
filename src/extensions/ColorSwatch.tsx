@@ -1,6 +1,6 @@
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
-import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import type { EditorState } from '@tiptap/pm/state'
 
 /**
@@ -38,6 +38,28 @@ export function hexToCss(hex: string): string | null {
   return null
 }
 
+type EyeDropperCtor = new () => { open: () => Promise<{ sRGBHex: string }> }
+
+/** Botão conta-gotas: captura um pixel da tela e insere o novo #HEX depois deste. */
+function eyedropper(view: EditorView, getPos: () => number | undefined): HTMLElement {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'np-eyedrop'
+  button.textContent = '💧'
+  button.title = 'Conta-gotas: pegar uma cor da tela'
+  button.contentEditable = 'false'
+  button.onmousedown = (e) => e.preventDefault()
+  button.onclick = () => {
+    const Picker = (window as unknown as { EyeDropper?: EyeDropperCtor }).EyeDropper
+    const at = getPos()
+    if (!Picker || at === undefined) return
+    void new Picker().open()
+      .then(({ sRGBHex }) => view.dispatch(view.state.tr.insertText(` ${sRGBHex.toUpperCase()}`, at)))
+      .catch(() => { /* Esc cancela */ })
+  }
+  return button
+}
+
 function buildDeco(state: EditorState): DecorationSet {
   const decorations: Decoration[] = []
   state.doc.descendants((node, pos) => {
@@ -56,6 +78,7 @@ function buildDeco(state: EditorState): DecorationSet {
       span.title = `#${m[1]}`
       span.setAttribute('aria-hidden', 'true')
       decorations.push(Decoration.widget(at, span, { side: 1, ignoreMutation: true, key: `hex-${at}-${m[1].toLowerCase()}` }))
+      decorations.push(Decoration.widget(at, eyedropper, { side: 2, ignoreMutation: true, stopEvent: () => true, key: `drop-${at}` }))
     }
     RGB_RE.lastIndex = 0
     while ((m = RGB_RE.exec(node.text)) !== null) {
