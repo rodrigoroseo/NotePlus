@@ -23,7 +23,7 @@ function canon(value: unknown): string {
 const canonEmpty = (x: unknown) =>
   Array.isArray(x) ? x.length === 0 : !!x && Object.values(x as object).every((v) => v === null || v === '')
 
-export function toFile(doc: JSONContent, title: string): string {
+export function toFile(doc: JSONContent, title: string, id?: string): string {
   const header = `# ${title || 'Sem título'}`
   const parts = (doc.content ?? []).map((block) => {
     const md = toMarkdown({ type: 'doc', content: [block] }, title).slice(header.length).trim()
@@ -31,7 +31,13 @@ export function toFile(doc: JSONContent, title: string): string {
       ? md
       : `${BLOCK}${JSON.stringify(block).replace(/>/g, '\\u003e')}-->`
   })
-  return `${[header, ...parts].join('\n\n')}\n`
+  return `${[header, ...(id ? [`${ID_PREFIX}${id} -->`] : []), ...parts].join('\n\n')}\n`
+}
+
+/** ID único da nota gravado no arquivo; confirma o vínculo aba × arquivo. */
+const ID_PREFIX = '<!-- noteplus-id: '
+export function noteIdOf(raw: string): string | null {
+  return /<!-- noteplus-id: ([\w-]{6,64}) -->/.exec(raw.slice(0, 4000))?.[1] ?? null
 }
 
 function inline(src: string): JSONContent[] {
@@ -132,7 +138,7 @@ function blocks(lines: string[]): JSONContent[] {
 }
 
 export function fromMarkdown(raw: string): { title?: string; doc: JSONContent } {
-  const text = raw.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
+  const text = raw.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/^<!-- noteplus-id: [\w-]+ -->\n?/m, '')
   const at = text.lastIndexOf(OLD)
   if (at >= 0) {
     try {

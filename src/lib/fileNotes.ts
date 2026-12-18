@@ -49,11 +49,18 @@ export function formatOfPath(path: string): FileFormat {
 }
 
 export function serializeTab(tab: NoteTab, format: FileFormat): string {
-  if (format === 'html') return toHTML(tab.content, tab.title)
+  if (format === 'html') return `<!-- noteplus-id: ${tab.id} -->\n${toHTML(tab.content, tab.title)}`
   if (format === 'json') {
-    return JSON.stringify({ title: tab.title, exportedAt: new Date().toISOString(), doc: tab.content }, null, 2)
+    return JSON.stringify({ id: tab.id, title: tab.title, doc: tab.content }, null, 2)
   }
-  return toFile(tab.content, tab.title)
+  return toFile(tab.content, tab.title, tab.id)
+}
+
+/** A nota tem alterações que ainda não estão no arquivo vinculado? */
+export async function isTabDirty(tab: NoteTab): Promise<boolean> {
+  if (!tab.filePath) return false
+  const disk = await readLinkedFile(tab)
+  return disk !== serializeTab(tab, formatOfPath(tab.filePath))
 }
 
 export function fileDisplayName(path: string): string {

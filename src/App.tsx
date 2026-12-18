@@ -26,9 +26,7 @@ import { DragImageMarker } from './extensions/DragImageMarker'
 import { Countdown } from './extensions/Countdown'
 import { FolderTree } from './extensions/FolderTree'
 import { PathPills } from './extensions/PathPills'
-import { startDrag } from '@crabnebula/tauri-plugin-drag'
-import { invoke as tauriInvoke } from '@tauri-apps/api/core'
-import { fromMarkdown, toFile } from './lib/markdown'
+import { fromMarkdown, noteIdOf, toFile } from './lib/markdown'
 import { installAltLinks } from './lib/altLinks'
 import { installEdgeDock } from './lib/edgeDock'
 import { Dice } from './extensions/Dice'
@@ -72,7 +70,7 @@ import {
   type BackupEntry, type TabBackupPayload,
 } from './lib/backup'
 import {
-  deleteVersion, fileDisplayName, formatOfPath, listVersions, pickFilePath, readVersion, saveTabToFile, serializeTab,
+  deleteVersion, fileDisplayName, formatOfPath, isTabDirty, listVersions, pickFilePath, readVersion, saveTabToFile, serializeTab,
   type VersionEntry,
 } from './lib/fileNotes'
 import {
@@ -355,6 +353,10 @@ export default function App() {
   const [codeCopied, setCodeCopied] = useState(false)
   const [savedAt, setSavedAt] = useState('')
   const [saveFailed, setSaveFailed] = useState(false)
+  const [dirtyIds, setDirtyIds] = useState<string[]>([])
+  const [closePrompt, setClosePrompt] = useState(false)
+  const allowCloseRef = useRef(false)
+  const closeRequestRef = useRef<(e: { preventDefault: () => void }) => Promise<void>>(async () => {})
   const [words, setWords] = useState(0)
   const [lines, setLines] = useState(0)
   const [closedWeb, setClosedWeb] = useState(false)
@@ -1246,12 +1248,12 @@ export default function App() {
     setStatsFromText(editor.getText())
   }
 
-  const newTab = (prefill?: { title?: string; content?: NoteTab['content']; contextId?: number }) => {
+  const newTab = (prefill?: { id?: string; filePath?: string; title?: string; content?: NoteTab['content']; contextId?: number }) => {
     if (!editor) return
     if (isSplitViewNow()) { flushSplitEditors(); splitRef.current = null; setSplit(null) }
     else flushCurrent()
     const ctx = prefill?.contextId ?? activeContextRef.current
-    const tab: NoteTab = { id: uid(), title: prefill?.title || 'Sem título', content: prefill?.content ?? emptyDoc(), contextId: ctx, groupId: null }
+    const tab: NoteTab = { id: prefill?.id || uid(), title: prefill?.title || 'Sem título', content: prefill?.content ?? emptyDoc(), contextId: ctx, groupId: null, ...(prefill?.filePath ? { filePath: prefill.filePath } : {}) }
     const nextTabs = [...tabsRef.current, tab]
     tabsRef.current = nextTabs
     setTabs(nextTabs)
@@ -1282,6 +1284,14 @@ export default function App() {
       const base = path.split(/[\\/]/).pop() ?? path
       const title = base.replace(/\.[^.]+$/, '') || base
       const opened = /\.(md|markdown)$/i.test(base) ? fromMarkdown(raw) : { title: undefined, doc: textToDoc(raw) }
+      // Arquivo criado pelo Note+ (tem ID): abre a aba já vinculada ou só foca a que já está aberta.
+      const id = /\.(md|markdown)$/i.test(base) ? noteIdOf(raw) : null
+      if (id) {
+        const open = tabsRef.current.find((t) => t.id === id)
+        if (open) { switchTab(open.id); return }
+        newTab({ id, filePath: path, title: opened.title || title, content: opened.doc })
+        return
+      }
       newTab({ title: opened.title || title, content: opened.doc })
     } catch (err) { console.error('Não foi possível abrir o arquivo', path, err) }
   }
@@ -1554,20 +1564,64 @@ export default function App() {
   const saveFileTabNow = useCallback(async (tab: NoteTab) => {
     if (fileSaveInFlightRef.current.has(tab.id)) return false
     fileSaveInFlightRef.current.add(tab.id)
-    try { return await saveTabToFile(tab) } finally { fileSaveInFlightRef.current.delete(tab.id) }
+    try { return await saveTabToFile(tab) } finally {
+      fileSaveInFlightRef.current.delete(tab.id)
+      setDirtyIds((d) => d.filter((id) => id !== tab.id))
+    }
   }, [])
 
-  // Autosave no arquivo vinculado (1,2s após parar de digitar).
+  // Notas em arquivo só gravam ao salvar (Ctrl+S ou botão); aqui só se detecta o que mudou.
   useEffect(() => {
     if (!editor) return
     const timer = window.setTimeout(() => {
-      for (const tab of tabsRef.current) {
-        if (!tab.filePath) continue
-        void saveFileTabNow(tab)
-      }
+      const linked = tabsRef.current.filter((t) => t.filePath)
+      void Promise.all(linked.map(async (t) => ((await isTabDirty(t)) ? t.id : null))).then((ids) => {
+        const next = ids.filter((id): id is string => !!id)
+        setDirtyIds((prev) => (prev.length === next.length && prev.every((id, i) => id === next[i]) ? prev : next))
+      })
     }, 1200)
     return () => window.clearTimeout(timer)
-  }, [tabs, editor, saveFileTabNow])
+  }, [tabs, editor])
+
+  /** Ctrl+S / botão Salvar: nota em arquivo atualiza o arquivo; sem arquivo, abre a janela "Salvar como" do Windows. */
+  async function saveActiveNote() {
+    const id = activeIdRef.current
+    const flushed = isSplitViewNow() ? flushSplitEditors() : flushCurrent()
+    const tab = flushed.find((t) => t.id === id)
+    if (!tab) return
+    if (!tab.filePath) { await linkTabToFile(id); return }
+    const saved = await saveFileTabNow(tab)
+    flashScratch(saved ? 'Arquivo atualizado.' : 'O arquivo já estava atualizado.')
+  }
+
+  closeRequestRef.current = async (e) => {
+    if (allowCloseRef.current || readUi('background', false) || !tabsRef.current.some((t) => t.filePath)) return
+    e.preventDefault()
+    const flushed = isSplitViewNow() ? flushSplitEditors() : flushCurrent()
+    const dirty = (await Promise.all(flushed.filter((t) => t.filePath).map(async (t) => ((await isTabDirty(t)) ? t.id : null)))).filter((id): id is string => !!id)
+    if (!dirty.length) { allowCloseRef.current = true; void tauriClose(); return }
+    setDirtyIds(dirty)
+    setClosePrompt(true)
+  }
+  useEffect(() => {
+    if (!isTauri) return
+    let off: (() => void) | undefined
+    void import('@tauri-apps/api/window').then(({ getCurrentWindow }) =>
+      getCurrentWindow().onCloseRequested((e) => closeRequestRef.current(e))).then((un) => { off = un })
+    return () => off?.()
+  }, [])
+
+  async function closeAnswer(choice: 'save' | 'discard' | 'cancel') {
+    setClosePrompt(false)
+    if (choice === 'cancel') return
+    if (choice === 'save') {
+      const flushed = isSplitViewNow() ? flushSplitEditors() : flushCurrent()
+      const ok = await Promise.all(flushed.filter((t) => dirtyIds.includes(t.id)).map((t) => saveFileTabNow(t).then(() => true, () => false)))
+      if (ok.includes(false)) { flashScratch('Não foi possível salvar todas as notas.'); return }
+    }
+    allowCloseRef.current = true
+    void tauriClose()
+  }
 
   async function linkTabToFile(tabId: string, knownPath?: string) {
     const flushed = tabId === activeIdRef.current && !isSplitViewNow() ? flushCurrent() : tabsRef.current
@@ -1987,7 +2041,7 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey
       const key = e.key.toLowerCase()
-      if (mod && key === 's') { e.preventDefault(); exportMd(); return }
+      if (mod && key === 's') { e.preventDefault(); void saveActiveNote(); return }
       if (mod && key === 'f') { e.preventDefault(); openSearch(false); return }
       if (mod && key === 'h') { e.preventDefault(); openSearch(true); return }
       if (e.key === 'Escape' && searchOpenRef.current) { closeSearch(); return }
@@ -2486,6 +2540,12 @@ export default function App() {
           {/* Espaçador flexível: empurra fixar/menu/janela para a extrema direita
               e é a área larga de arraste do topo. */}
           <span className="min-w-0 flex-1" aria-hidden />
+          <button type="button" title="Salvar (Ctrl+S) — salva em arquivo; nota já salva atualiza o arquivo" aria-label="Salvar"
+            onMouseDown={(e) => { dragMouseDown(e); e.stopPropagation() }}
+            onClick={() => void saveActiveNote()}
+            className={`${iconBtn} ${dirtyIds.includes(activeId) ? 'text-amber-500 opacity-100' : ''}`}>
+            <Save size={14} />
+          </button>
           <button type="button" title="Índice — todas as funcionalidades e atalhos (segure e arraste para mover a janela)" aria-label="Índice de funcionalidades" aria-expanded={indexOpen}
             onMouseDown={(e) => { dragMouseDown(e); e.stopPropagation() }}
             onClick={() => setIndexOpen((v) => !v)}
@@ -3064,7 +3124,7 @@ export default function App() {
               {Math.round(zoom * 100)}%{autoZoom ? ' auto' : ''}
             </button>
             {ghost && <span className="flex shrink-0 items-center gap-1 text-blue-500"><Ghost size={11} /> fantasma ativo</span>}
-            <span className="ml-auto hidden min-w-0 truncate min-[360px]:block">/ blocos · Ctrl+F buscar · Ctrl+Shift+V rascunho · Ctrl+S .md · {shortcut}</span>
+            <span className="ml-auto hidden min-w-0 truncate min-[360px]:block">/ blocos · Ctrl+F buscar · Ctrl+Shift+V rascunho · Ctrl+S salvar · {shortcut}</span>
           </footer>
         )}
           </div>
@@ -3323,6 +3383,18 @@ export default function App() {
         )}
 
         {indexOpen && <IndexPanel bossShortcut={shortcut} onClose={() => setIndexOpen(false)} />}
+        {closePrompt && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4">
+            <div role="alertdialog" aria-label="Salvar alterações" className="w-full max-w-xs rounded-xl border border-black/10 bg-white p-4 text-sm shadow-xl dark:border-white/15 dark:bg-zinc-900">
+              <p className="mb-3">Há alterações não salvas em {dirtyIds.length === 1 ? 'uma nota' : `${dirtyIds.length} notas`} em arquivo. Salvar antes de sair?</p>
+              <div className="flex flex-wrap justify-end gap-2">
+                <button type="button" className="rounded px-2 py-1 hover:bg-black/10 dark:hover:bg-white/10" onClick={() => void closeAnswer('cancel')}>Cancelar</button>
+                <button type="button" className="rounded px-2 py-1 hover:bg-black/10 dark:hover:bg-white/10" onClick={() => void closeAnswer('discard')}>Fechar sem salvar</button>
+                <button type="button" autoFocus className="rounded bg-blue-600 px-2 py-1 text-white" onClick={() => void closeAnswer('save')}>Salvar</button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {settingsOpen && (
           <SettingsModal

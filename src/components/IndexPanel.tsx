@@ -32,7 +32,7 @@ export function buildIndexSections(bossShortcut: string): IndexSection[] {
     {
       title: 'Abas e contextos',
       entries: [
-        { name: 'Arrastar aba para fora', desc: 'Solte na Área de Trabalho ou numa pasta: cria um .md (Shift: .txt) e vincula a aba ao arquivo, com versões. Fora da Área de Trabalho, Documentos ou Downloads, vincule pelo menu' },
+        { name: 'Abrir arquivo salvo pelo Note+', desc: 'Cada nota tem um ID único gravado no arquivo. Ao abrir (arrastar ou "abrir com"), se a nota já está aberta o app só foca a aba; senão abre a aba já vinculada ao arquivo. Arquivos .md sem ID abrem como cópia' },
         { name: 'Estado lembrado', desc: 'Pastas recolhidas, tela dividida, grupo expandido e rolagem de cada aba voltam ao reabrir' },
         { name: 'Nova aba', desc: 'Botão + na barra de abas' },
         { name: 'Fechar aba', desc: '× ao passar o mouse sobre a aba; vai para a lixeira (recuperável) — aba vazia não vai para a lixeira' },
@@ -115,10 +115,12 @@ export function buildIndexSections(bossShortcut: string): IndexSection[] {
     {
       title: 'Arquivos, backup e ajuda',
       entries: [
-        { name: 'Exportar Markdown', desc: 'Imagens embutidas (data:) no próprio .md — arquivo único e portátil; imagens da web são embutidas ao salvar quando possível; é uma cópia, não vincula a aba', shortcut: 'Ctrl+S' },
+        { name: 'Exportar Markdown', desc: 'Menu ☰: gera uma cópia .md com imagens embutidas; não vincula a aba' },
         { name: 'Exportar HTML', desc: 'Página autossuficiente com imagens embutidas (web incluídas quando possível) — Menu ☰; também é só uma cópia' },
         { name: 'Exportar JSON', desc: 'Documento completo (imagens embutidas) para fins técnicos — Menu ☰; também é só uma cópia' },
-        { name: 'Salvar em arquivo (nota vinculada)', desc: 'Botão direito na aba → salva a nota num arquivo (.md/.html/.json) e vincula: cada mudança atualiza o arquivo sozinha (ícone verde na aba), com imagens sempre embutidas, e a nota sai do backup genérico' },
+        { name: 'Salvar (Ctrl+S)', desc: 'Botão à esquerda do índice. Nota sem arquivo: abre a janela Salvar como do Windows e vincula a aba. Nota em arquivo: atualiza o arquivo (botão âmbar = há alterações não salvas). Cada salvamento cria uma versão', shortcut: 'Ctrl+S' },
+        { name: 'Aviso ao fechar', desc: 'Com notas em arquivo alteradas e não salvas, pergunta: Salvar, Fechar sem salvar ou Cancelar (não pergunta se o segundo plano estiver ligado)' },
+        { name: 'Salvar em arquivo (nota vinculada)', desc: 'Botão Salvar ou menu da aba → .md/.html/.json com o ID da nota; imagens sempre embutidas; a nota sai do backup genérico. Só grava ao salvar' },
         { name: 'Versões da nota', desc: 'Botão direito na aba → “Versões desta nota…”: histórico próprio da nota em arquivo (até 20), separado do backup genérico; restaurar volta o conteúdo e atualiza o arquivo; aba vazia não gera versão' },
         { name: 'Backup automático (por nota)', desc: 'Um arquivo por nota (pelo código único da aba) na pasta de dados do app: salvar de novo substitui o antigo; máx. 20 backups, 7 dias, 25 MB. Imagens ficam só pelo endereço (caminho no PC ou link) e voltam pelo endereço ao restaurar — imagem colada sem endereço fica embutida para não se perder. Aba vazia não gera backup' },
         { name: 'Lixeira temporária', desc: 'Notas limpas/abas fechadas por 5 itens — restaura em Configurações' },
