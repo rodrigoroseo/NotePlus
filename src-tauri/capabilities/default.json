@@ -5,7 +5,6 @@
   "windows": ["main"],
   "permissions": [
     "core:default",
-    "drag:default",
     "core:window:allow-cursor-position",
     "core:window:allow-set-position",
     "core:window:allow-center",

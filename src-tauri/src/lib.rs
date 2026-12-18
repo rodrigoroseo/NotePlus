@@ -584,7 +584,6 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_autostart::Builder::new().args(["--hidden"]).build())
         .on_window_event(background::on_window_event)
-        .plugin(tauri_plugin_drag::init())
         .invoke_handler(tauri::generate_handler![
             backup_save,
             backup_save_named,
@@ -602,8 +601,6 @@ pub fn run() {
             paths_exist,
             list_tree,
             take_pending_open,
-            drag_temp,
-            find_dropped,
             background::set_background,
             background::set_autostart
         ])

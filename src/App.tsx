@@ -60,7 +60,7 @@ import {
 } from './lib/search'
 import { GearMenu, SettingsModal } from './components/Panels'
 import { IndexPanel } from './components/IndexPanel'
-import { download, embedRemoteImages, slug, toHTML, toMarkdown } from './lib/serialize'
+import { download, embedRemoteImages, slug, toHTML } from './lib/serialize'
 import {
   docTextLines, emptyDoc, collectEmptyCustomPrune, isDeletableContext, isEmptyTab, isEphemeralEmptyTab, loadContextColors, loadTabs, loadTrash, pushTrash,
   saveContextColors, saveContexts, saveGroups, saveTabs, saveTrash, tabProgress, uid,
@@ -2314,15 +2314,6 @@ export default function App() {
     const move = (ev: PointerEvent) => {
       const rec = dragPointerRef.current
       if (!rec || rec.tabId !== tabId) return
-      // Saiu da janela com o botão apertado: vira arraste nativo de arquivo.
-      if (rec.started && (ev.clientX < 0 || ev.clientY < 0 || ev.clientX > window.innerWidth || ev.clientY > window.innerHeight)) {
-        window.removeEventListener('pointermove', move)
-        window.removeEventListener('pointerup', up)
-        dragPointerRef.current = null
-        dragDispatch({ type: 'reset' })
-        void dragTabOut(tabId, ev.shiftKey ? 'txt' : 'md')
-        return
-      }
       if (!rec.started) {
         if (Math.hypot(ev.clientX - rec.startX, ev.clientY - rec.startY) < DRAG_THRESHOLD) return
         rec.started = true
@@ -2343,31 +2334,6 @@ export default function App() {
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
-  }
-
-  async function dragTabOut(tabId: string, ext: 'md' | 'txt') {
-    const t = tabs.find((x) => x.id === tabId)
-    if (!t) return
-    try {
-      const content = ext === 'md' ? toFile(t.content, t.title) : toMarkdown(t.content, t.title)
-      const [file, icon] = await tauriInvoke<[string, string]>('drag_temp', { name: `${slug(t.title) || 'nota'}.${ext}`, content })
-      let dropped = false
-      await startDrag({ item: [file], icon, mode: 'copy' }, ({ result }) => {
-        if (dropped || result !== 'Dropped') return
-        dropped = true
-        void (async () => {
-          // O Windows não informa o destino: procura a cópia recém-criada (o Explorer pode demorar um pouco).
-          for (let i = 0; i < 4; i++) {
-            await new Promise((r) => setTimeout(r, 700))
-            const path = await tauriInvoke<string | null>('find_dropped', { ext, content })
-            if (path) return linkTabToFile(tabId, path)
-          }
-          alert('Arquivo criado, mas não encontrei a pasta. Vincule pelo menu da aba.')
-        })()
-      })
-    } catch (err) {
-      console.error('Arrastar para fora falhou', err)
-    }
   }
 
   function openTabMenu(e: React.MouseEvent, tabId: string) {
